@@ -9,6 +9,8 @@ release
 docker/.env
 docker/data
 data
+**/outlook_mail_pool.json*
+**/outlook_mail_pool.json.lock
 register/config.json
 register/logs
 register/sso

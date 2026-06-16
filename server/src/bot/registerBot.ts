@@ -13,6 +13,15 @@ interface StartOptions {
     runCountOverride?: number;
 }
 
+function redactRuntimeSecrets(value: string): string {
+    return value
+        .replace(/((?:access[_-]?token|refresh[_-]?token|accessToken|refreshToken|password|clientSecret)\s*[=:]\s*)[^&\s"'}]+/gi, '$1[REDACTED]')
+        .replace(/("(?:access[_-]?token|refresh[_-]?token|accessToken|refreshToken|password|clientSecret)"\s*:\s*")[^"]+/gi, '$1[REDACTED]')
+        .replace(/(Authorization\s*:\s*Bearer\s+)[^\s"'}]+/gi, '$1[REDACTED]')
+        .replace(/(已填写注册资料并点击完成注册:\s*\S+\s+\S+\s*\/\s*).+$/u, '$1[REDACTED]')
+        .replace(/(注册成功\s*\|\s*email=[^|]+\|\s*password=)[^|\s]+/giu, '$1[REDACTED]');
+}
+
 export class RegisterBot extends EventEmitter {
     private status: RunStatus = { ...EMPTY_STATUS };
     private currentRunId: string | null = null;
@@ -163,9 +172,9 @@ export class RegisterBot extends EventEmitter {
                 const text = data.toString('utf-8').trim();
                 if (!text) return;
                 for (const line of text.split('\n')) {
-                    const trimmed = line.trim();
-                    if (!trimmed) continue;
-                    this.parsePythonOutput(runId, trimmed, count);
+                    const rawLine = line.trim();
+                    if (!rawLine) continue;
+                    this.parsePythonOutput(runId, rawLine, redactRuntimeSecrets(rawLine), count);
                 }
             });
 
@@ -173,7 +182,7 @@ export class RegisterBot extends EventEmitter {
                 const text = data.toString('utf-8').trim();
                 if (!text) return;
                 for (const line of text.split('\n')) {
-                    const trimmed = line.trim();
+                    const trimmed = redactRuntimeSecrets(line.trim());
                     if (!trimmed) continue;
                     this.error(runId, trimmed);
                 }
@@ -203,11 +212,19 @@ export class RegisterBot extends EventEmitter {
         });
     }
 
-    private parsePythonOutput(runId: string, line: string, total: number) {
-        let msg = line;
+    private parsePythonOutput(runId: string, rawLine: string, displayLine: string, total: number) {
+        let msg = rawLine;
+        let displayMsg = displayLine;
+        if (msg.startsWith('__ACCOUNT_JSON__')) {
+            this.parseAccountJson(msg.slice('__ACCOUNT_JSON__'.length));
+            return;
+        }
+
         // 去掉 Python logger 时间戳前缀
         const tsMatch = msg.match(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s*\|\s*(.*)/);
         if (tsMatch) msg = tsMatch[1];
+        const displayTsMatch = displayMsg.match(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s*\|\s*(.*)/);
+        if (displayTsMatch) displayMsg = displayTsMatch[1];
 
         // 跳过纯装饰线
         if (/^[═─]+$/.test(msg.trim())) return;
@@ -248,11 +265,21 @@ export class RegisterBot extends EventEmitter {
             this.pendingAccount = {};
         }
 
-        // 转发到 WebUI
-        if (msg.startsWith('✘') || msg.includes('[Error]') || msg.includes('失败')) {
-            this.error(runId, msg);
+        // 转发到 WebUI 时只使用脱敏文本；上面的 raw msg 仅用于机器解析账号字段。
+        if (displayMsg.startsWith('✘') || displayMsg.includes('[Error]') || displayMsg.includes('失败')) {
+            this.error(runId, displayMsg);
         } else {
-            this.log(runId, msg);
+            this.log(runId, displayMsg);
+        }
+    }
+
+    private parseAccountJson(payload: string) {
+        try {
+            const parsed = JSON.parse(payload) as { password?: unknown };
+            const password = String(parsed.password || '').trim();
+            if (password) this.pendingAccount.password = password;
+        } catch {
+            // Ignore malformed private machine events.
         }
     }
 

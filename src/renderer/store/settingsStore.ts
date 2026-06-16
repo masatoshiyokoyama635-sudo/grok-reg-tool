@@ -5,7 +5,7 @@ interface SettingsState {
   data: AppSettings | null;
   loading: boolean;
   set(data: AppSettings): void;
-  reload(): Promise<void>;
+  reload(): Promise<AppSettings>;
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -14,7 +14,13 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   set: (data) => set({ data }),
   reload: async () => {
     set({ loading: true });
-    const data = await window.api.getSettings();
-    set({ data, loading: false });
+    try {
+      const data = await window.api.getSettings();
+      set({ data, loading: false });
+      return data;
+    } catch (error) {
+      set({ loading: false });
+      throw error;
+    }
   }
 }));

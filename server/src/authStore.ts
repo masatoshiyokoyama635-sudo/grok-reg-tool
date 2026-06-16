@@ -7,8 +7,10 @@ import { dataDir } from './settingsStore.js';
 const AUTH_PATH = join(dataDir(), 'auth.json');
 const SESSION_COOKIE = 'grok_register_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-const DEFAULT_USERNAME = 'admin';
-const DEFAULT_PASSWORD = 'admin';
+const DEFAULT_USERNAME = process.env.WEBUI_INITIAL_USERNAME?.trim() || 'admin';
+const ENV_BOOTSTRAP_PASSWORD = process.env.WEBUI_INITIAL_PASSWORD?.trim();
+const BOOTSTRAP_PASSWORD = ENV_BOOTSTRAP_PASSWORD || randomBytes(18).toString('base64url');
+const BOOTSTRAP_PASSWORD_SOURCE = ENV_BOOTSTRAP_PASSWORD ? 'environment' : 'generated';
 
 interface AuthRecord {
   username: string;
@@ -46,7 +48,7 @@ function makeRecord(username: string, password: string, mustChangePassword: bool
 }
 
 function defaultRecord(): AuthRecord {
-  return makeRecord(DEFAULT_USERNAME, DEFAULT_PASSWORD, true);
+  return makeRecord(DEFAULT_USERNAME, BOOTSTRAP_PASSWORD, true);
 }
 
 async function loadAuthRecord(): Promise<AuthRecord> {
@@ -79,8 +81,9 @@ async function saveAuthRecord(next: AuthRecord) {
   cache = next;
   await fsp.mkdir(dataDir(), { recursive: true });
   const tmp = `${AUTH_PATH}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(next, null, 2), 'utf-8');
+  await fsp.writeFile(tmp, JSON.stringify(next, null, 2), { encoding: 'utf-8', mode: 0o600 });
   await fsp.rename(tmp, AUTH_PATH);
+  await fsp.chmod(AUTH_PATH, 0o600).catch(() => undefined);
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -92,7 +95,11 @@ function parseCookies(header: string | undefined): Record<string, string> {
     .reduce<Record<string, string>>((acc, part) => {
       const idx = part.indexOf('=');
       if (idx === -1) return acc;
-      acc[part.slice(0, idx)] = decodeURIComponent(part.slice(idx + 1));
+      try {
+        acc[part.slice(0, idx)] = decodeURIComponent(part.slice(idx + 1));
+      } catch {
+        // Ignore malformed cookie values instead of rejecting the whole request.
+      }
       return acc;
     }, {});
 }
@@ -225,9 +232,11 @@ export async function changeCredentials(req: Request, input: unknown): Promise<A
   }
 
   const next = makeRecord(username, password, false);
+  const currentToken = parseCookies(req.header('cookie'))[SESSION_COOKIE];
   await saveAuthRecord(next);
-  for (const [token, session] of sessions) {
-    sessions.set(token, { ...session, username });
+  sessions.clear();
+  if (currentToken) {
+    sessions.set(currentToken, { username, expiresAt: Date.now() + SESSION_TTL_MS });
   }
   return {
     authenticated: true,
@@ -241,7 +250,8 @@ export async function authBootstrapInfo() {
   return {
     username: record.username,
     defaultUsername: DEFAULT_USERNAME,
-    defaultPassword: DEFAULT_PASSWORD,
+    bootstrapPassword: record.mustChangePassword ? BOOTSTRAP_PASSWORD : null,
+    bootstrapPasswordSource: BOOTSTRAP_PASSWORD_SOURCE,
     mustChangePassword: record.mustChangePassword
   };
 }

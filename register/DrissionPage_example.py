@@ -19,6 +19,7 @@ import logging
 import time
 import secrets
 import platform
+import json
 
 from email_register import get_email_and_token, get_oai_code
 
@@ -114,9 +115,21 @@ try:
         _browser_path_cfg = str(_cfg.get("browser_path", "") or "")
 except Exception:
     pass
+def _redact_proxy_url(proxy_url: str) -> str:
+    try:
+        from urllib.parse import urlsplit, urlunsplit
+        parsed = urlsplit(proxy_url)
+        host = parsed.hostname or ''
+        port = f":{parsed.port}" if parsed.port else ''
+        netloc = f"{host}{port}" if host else parsed.netloc
+        return urlunsplit((parsed.scheme, netloc, parsed.path, '', ''))
+    except Exception:
+        return '[REDACTED]'
+
+
 if _browser_proxy:
     co.set_proxy(_browser_proxy)
-    print(f"[*] 浏览器代理: {_browser_proxy}")
+    print(f"[*] 浏览器代理: {_redact_proxy_url(_browser_proxy)}")
 if _browser_path_cfg and os.path.isfile(_browser_path_cfg):
     co.set_browser_path(_browser_path_cfg)
     print(f"[*] 浏览器路径: {_browser_path_cfg}")
@@ -616,7 +629,7 @@ return 'clicked';
                 clicked = 'disconnected'
 
             if clicked == 'clicked':
-                print(f"[*] 已填写验证码并点击确认邮箱: {code}")
+                print("[*] 已填写验证码并点击确认邮箱")
                 time.sleep(2)
                 refresh_active_page()
                 if has_profile_form():
@@ -655,7 +668,7 @@ const inputs = Array.from(document.querySelectorAll('input')).filter(isVisible).
     testid: node.getAttribute('data-testid') || '',
     autocomplete: node.autocomplete || '',
     maxLength: Number(node.maxLength || 0),
-    value: String(node.value || ''),
+    hasValue: Boolean(String(node.value || '').trim()),
 }));
 
 const buttons = Array.from(document.querySelectorAll('button')).filter(isVisible).map((node) => ({
@@ -992,7 +1005,12 @@ return challengeInput ? String(challengeInput.value || '').trim() : 'not-found';
                 clicked = False
 
         if clicked:
-            print(f"[*] 已填写注册资料并点击完成注册: {given_name} {family_name} / {password}")
+            print(f"[*] 已填写注册资料并点击完成注册: {given_name} {family_name} / [REDACTED]")
+            print("__ACCOUNT_JSON__" + json.dumps({
+                "given_name": given_name,
+                "family_name": family_name,
+                "password": password,
+            }, ensure_ascii=False, separators=(",", ":")))
             return {
                 "given_name": given_name,
                 "family_name": family_name,
@@ -1198,8 +1216,22 @@ def append_sso_to_txt(sso_value, output_path=DEFAULT_SSO_FILE):
         raise Exception("待写入的 sso 为空")
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "a", encoding="utf-8") as file:
-        file.write(normalized + "\n")
+    fd = os.open(output_path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "a", encoding="utf-8") as file:
+            file.write(normalized + "\n")
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.chmod(output_path, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
 
     print(f"[*] 已追加写入 sso 到文件: {output_path}")
 
@@ -1209,9 +1241,7 @@ def push_sso_to_api(new_tokens: list):
     # POST <endpoint>/admin/api/tokens/add  body {"pool": ..., "tokens": [...]}
     # 后端自带去重，重复的会进 skipped 计数；不需要先 GET 再合并。
     import json
-    import urllib3
     import requests
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
     config_path = os.path.join(os.path.dirname(__file__), "config.json")
     try:
@@ -1245,7 +1275,6 @@ def push_sso_to_api(new_tokens: list):
             json={"pool": pool, "tokens": tokens_to_push},
             headers=headers,
             timeout=60,
-            verify=False,
         )
         if resp.status_code == 200:
             data = resp.json() if resp.text else {}
@@ -1282,9 +1311,8 @@ def run_single_registration(output_path=DEFAULT_SSO_FILE, extract_numbers=False)
 
     if run_logger:
         run_logger.info(
-            "注册成功 | email=%s | password=%s | given=%s | family=%s",
+            "注册成功 | email=%s | password=[REDACTED] | given=%s | family=%s",
             email,
-            profile.get("password", ""),
             profile.get("given_name", ""),
             profile.get("family_name", ""),
         )

@@ -62,9 +62,20 @@ export function SettingsForm() {
   const errors = useMemo(() => {
     if (!draft) return {};
     const next: Record<string, string> = {};
-    if (!draft.mail.apiBase.trim()) next['mail.apiBase'] = '请填写邮件后端地址';
-    if (!draft.mail.adminAuth.trim()) next['mail.adminAuth'] = '请填写邮件后端管理密码';
-    if (!draft.mail.domain.trim()) next['mail.domain'] = '请填写邮件域名';
+    if (draft.mailProvider !== 'cloudflare' && draft.mailProvider !== 'outlook') {
+      next.mailProvider = '请选择验证码邮箱来源';
+    }
+    if (draft.mailProvider === 'cloudflare') {
+      if (!draft.mail.apiBase.trim()) next['mail.apiBase'] = '请填写邮件后端地址';
+      if (!draft.mail.adminAuth.trim()) next['mail.adminAuth'] = '请填写邮件后端管理密码';
+      if (!draft.mail.domain.trim()) next['mail.domain'] = '请填写邮件域名';
+    }
+    if (draft.outlookPool.pollTimeoutSec < 30 || draft.outlookPool.pollTimeoutSec > 300) {
+      next['outlookPool.pollTimeoutSec'] = '超时必须在 30 到 300 秒之间';
+    }
+    if (draft.outlookPool.pollIntervalSec < 1 || draft.outlookPool.pollIntervalSec > 15) {
+      next['outlookPool.pollIntervalSec'] = '间隔必须在 1 到 15 秒之间';
+    }
     return next;
   }, [draft]);
 
@@ -77,12 +88,17 @@ export function SettingsForm() {
   const origin = typeof window === 'undefined' ? 'http://127.0.0.1:8098' : window.location.origin;
   const updateMail = <K extends keyof AppSettings['mail']>(key: K, value: AppSettings['mail'][K]) =>
     setDraft({ ...draft, mail: { ...draft.mail, [key]: value } });
+  const updateOutlookPool = <K extends keyof AppSettings['outlookPool']>(
+    key: K,
+    value: AppSettings['outlookPool'][K]
+  ) => setDraft({ ...draft, outlookPool: { ...draft.outlookPool, [key]: value } });
 
   const save = async () => {
     setSaving(true);
     try {
       await window.api.saveSettings(draft);
-      await reload();
+      const next = await reload();
+      setDraft(next);
       push({ tone: 'ok', title: '邮箱后台配置已保存' });
     } catch (err) {
       push({ tone: 'danger', title: '保存失败', description: String(err) });
@@ -108,39 +124,107 @@ export function SettingsForm() {
 
       <Card>
         <CardHeader
-          title="邮件后端"
-          description="兼容 cloudflare_temp_email，填写域名和管理密码。"
+          title="验证码邮箱来源"
+          description="可继续使用 cloudflare_temp_email，也可以切换到自有 Outlook 邮箱池。"
           right={
             <div className="flex flex-wrap items-center gap-2">
               <RepoLink
                 href="https://github.com/dreamhunter2333/cloudflare_temp_email"
-                label="部署文档"
+                label="Cloudflare 文档"
               />
-              <ConnectionTestButton onTest={() => window.api.testMail(draft.mail)} disabled={!valid} />
+              <ConnectionTestButton
+                onTest={() => window.api.testMail(draft.mail)}
+                disabled={draft.mailProvider !== 'cloudflare' || !valid}
+              />
             </div>
           }
         />
-        <CardBody className="grid gap-5 lg:grid-cols-2">
-          <Field label="mail api base" hint="例如 https://mail.example.com" error={errors['mail.apiBase']}>
-            <Input
-              value={draft.mail.apiBase}
-              onChange={(e) => updateMail('apiBase', e.target.value)}
-              invalid={!!errors['mail.apiBase']}
-            />
+        <CardBody className="space-y-5">
+          <Field label="mail provider" hint="Outlook 模式会从「邮箱池」页导入的自有账号中分配邮箱。" error={errors.mailProvider}>
+            <div className="grid gap-3 md:grid-cols-2">
+              <ProviderOption
+                title="Cloudflare Temp Email"
+                active={draft.mailProvider === 'cloudflare'}
+                description="兼容原有邮件后端，需要 API 地址、管理密码和域名。"
+                onClick={() => setDraft({ ...draft, mailProvider: 'cloudflare' })}
+              />
+              <ProviderOption
+                title="Outlook 邮箱池"
+                active={draft.mailProvider === 'outlook'}
+                description="使用你导入的 Outlook/Hotmail 账号池读取验证码。"
+                onClick={() => setDraft({ ...draft, mailProvider: 'outlook' })}
+              />
+            </div>
           </Field>
-          <Field label="mail domain" hint="例如 example.com" error={errors['mail.domain']}>
-            <Input
-              value={draft.mail.domain}
-              onChange={(e) => updateMail('domain', e.target.value)}
-              invalid={!!errors['mail.domain']}
-            />
-          </Field>
-          <div className="lg:col-span-2">
-            <Field label="admin auth" hint="Cloudflare Temp Email 后端管理员密码" error={errors['mail.adminAuth']}>
-              <PasswordInput
-                value={draft.mail.adminAuth}
-                onChange={(e) => updateMail('adminAuth', e.target.value)}
-                invalid={!!errors['mail.adminAuth']}
+
+          <div className={draft.mailProvider === 'cloudflare' ? 'grid gap-5 lg:grid-cols-2' : 'grid gap-5 lg:grid-cols-2 opacity-60'}>
+            <Field label="mail api base" hint="例如 https://mail.example.com" error={errors['mail.apiBase']}>
+              <Input
+                value={draft.mail.apiBase}
+                onChange={(e) => updateMail('apiBase', e.target.value)}
+                invalid={!!errors['mail.apiBase']}
+                disabled={draft.mailProvider !== 'cloudflare'}
+              />
+            </Field>
+            <Field label="mail domain" hint="例如 example.com" error={errors['mail.domain']}>
+              <Input
+                value={draft.mail.domain}
+                onChange={(e) => updateMail('domain', e.target.value)}
+                invalid={!!errors['mail.domain']}
+                disabled={draft.mailProvider !== 'cloudflare'}
+              />
+            </Field>
+            <div className="lg:col-span-2">
+              <Field label="admin auth" hint="Cloudflare Temp Email 后端管理员密码" error={errors['mail.adminAuth']}>
+                <PasswordInput
+                  value={draft.mail.adminAuth}
+                  onChange={(e) => updateMail('adminAuth', e.target.value)}
+                  invalid={!!errors['mail.adminAuth']}
+                  disabled={draft.mailProvider !== 'cloudflare'}
+                />
+              </Field>
+            </div>
+          </div>
+
+          <div className="grid gap-5 rounded-2xl border border-border bg-muted/35 p-4 lg:grid-cols-2">
+            <Field label="outlook pool path" hint="留空时 Docker 使用 /data/outlook_mail_pool.json。">
+              <Input
+                value={draft.outlookPool.poolPath}
+                onChange={(e) => updateOutlookPool('poolPath', e.target.value)}
+                placeholder="/data/outlook_mail_pool.json"
+              />
+            </Field>
+            <Field
+              label="mark used on allocate"
+              hint="开启时分配后立即标记已用；关闭时仅短暂保留 reservedAt，适合手动复用账号。"
+            >
+              <button
+                type="button"
+                onClick={() => updateOutlookPool('markUsedOnAllocate', !draft.outlookPool.markUsedOnAllocate)}
+                className="flex h-11 w-full items-center justify-between rounded-xl border border-input bg-card/85 px-3.5 py-2 text-left text-sm"
+              >
+                <span>{draft.outlookPool.markUsedOnAllocate ? '开启' : '关闭'}</span>
+                <span className="shell-chip">{draft.outlookPool.markUsedOnAllocate ? 'ON' : 'OFF'}</span>
+              </button>
+            </Field>
+            <Field label="poll timeout" hint="验证码最长等待秒数，30-300。" error={errors['outlookPool.pollTimeoutSec']}>
+              <Input
+                type="number"
+                min={30}
+                max={300}
+                value={draft.outlookPool.pollTimeoutSec}
+                onChange={(e) => updateOutlookPool('pollTimeoutSec', Number(e.target.value))}
+                invalid={!!errors['outlookPool.pollTimeoutSec']}
+              />
+            </Field>
+            <Field label="poll interval" hint="验证码轮询间隔秒数，1-15。" error={errors['outlookPool.pollIntervalSec']}>
+              <Input
+                type="number"
+                min={1}
+                max={15}
+                value={draft.outlookPool.pollIntervalSec}
+                onChange={(e) => updateOutlookPool('pollIntervalSec', Number(e.target.value))}
+                invalid={!!errors['outlookPool.pollIntervalSec']}
               />
             </Field>
           </div>
@@ -159,6 +243,31 @@ export function SettingsForm() {
         </div>
       </div>
     </div>
+  );
+}
+
+function ProviderOption({
+  title,
+  description,
+  active,
+  onClick
+}: {
+  title: string;
+  description: string;
+  active: boolean;
+  onClick(): void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-2xl border p-4 text-left transition-colors ${
+        active ? 'border-primary bg-primary/8' : 'border-border bg-muted/35 hover:bg-accent/70'
+      }`}
+    >
+      <div className="font-semibold">{title}</div>
+      <div className="mt-2 text-xs leading-5 text-muted-foreground">{description}</div>
+    </button>
   );
 }
 

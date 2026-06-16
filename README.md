@@ -55,7 +55,7 @@ http://你的服务器IP:6657
 docker logs grok-reg-tool
 ```
 
-首次登录后请修改默认用户名和密码。
+首次启动会生成随机初始密码并打印在日志中；首次登录后请立即修改用户名和密码。
 
 直接用 `http://服务器IP:6657` 访问时，`COOKIE_SECURE` 请留空。只有放在 HTTPS 反向代理后面时，才建议设置 `COOKIE_SECURE=1`。
 

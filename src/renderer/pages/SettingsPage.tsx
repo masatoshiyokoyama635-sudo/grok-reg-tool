@@ -82,7 +82,7 @@ function SecurityPanel({
       </div>
       <div className="terminal-card-body space-y-5">
         <div className="rounded-2xl border border-border bg-muted/45 p-4 text-sm leading-7 text-muted-foreground">
-          当前账号为 <span className="font-mono text-foreground">{username}</span>。建议不要继续使用默认账号密码；修改后会更新当前 session。
+          当前账号为 <span className="font-mono text-foreground">{username}</span>。建议使用独立强密码；修改后会更新当前 session。
         </div>
         <div className="grid gap-5 lg:grid-cols-2">
           <Field label="当前密码">

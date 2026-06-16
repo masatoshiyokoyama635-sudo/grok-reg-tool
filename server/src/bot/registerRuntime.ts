@@ -99,9 +99,15 @@ export function writeConfigForPython(registerDir: string, settings: RuntimeSetti
     config = {};
   }
 
+  config.mail_provider = settings.mailProvider || 'cloudflare';
   config.mail_api_base = settings.mail?.apiBase || '';
   config.mail_admin_auth = settings.mail?.adminAuth || '';
   config.mail_domain = settings.mail?.domain || '';
+
+  config.outlook_pool_path = settings.outlookPool?.poolPath || '';
+  config.outlook_poll_timeout = settings.outlookPool?.pollTimeoutSec ?? 120;
+  config.outlook_poll_interval = settings.outlookPool?.pollIntervalSec ?? 3;
+  config.outlook_mark_used_on_allocate = settings.outlookPool?.markUsedOnAllocate ?? true;
 
   config.proxy = settings.proxy || '';
   config.browser_proxy = settings.browserProxy || settings.proxy || '';
@@ -111,5 +117,10 @@ export function writeConfigForPython(registerDir: string, settings: RuntimeSetti
     config.run = { ...(config.run || {}), count };
   }
 
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  try {
+    fs.chmodSync(configPath, 0o600);
+  } catch {
+    // Windows/local filesystems may ignore POSIX modes.
+  }
 }

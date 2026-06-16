@@ -342,7 +342,7 @@ function AccountCard({
             showSso ? 'break-all' : 'truncate text-muted-foreground'
           )}
         >
-          {account.sso || '(无)'}
+          {showSso ? account.sso || '(无)' : account.sso ? '••••••••••••••••' : '(无)' }
         </div>
       </div>
     </div>

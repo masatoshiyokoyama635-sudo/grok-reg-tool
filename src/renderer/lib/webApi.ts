@@ -118,6 +118,19 @@ const webApi: RendererApi = {
 
   listAccounts: () => http('GET', '/api/accounts'),
 
+  listOutlookAccounts: () => http('GET', '/api/outlook-accounts'),
+  importOutlookAccounts: (text) => http('POST', '/api/outlook-accounts/import', { text }),
+  upsertOutlookAccount: (input) => http('POST', '/api/outlook-accounts', input),
+  patchOutlookAccount: (id, input) =>
+    http('PATCH', `/api/outlook-accounts/${encodeURIComponent(id)}`, input),
+  deleteOutlookAccount: (id) =>
+    http('DELETE', `/api/outlook-accounts/${encodeURIComponent(id)}`),
+  deleteOutlookAccounts: (input) => http('POST', '/api/outlook-accounts/delete-bulk', input),
+  verifyOutlookAccount: (id) =>
+    http('POST', `/api/outlook-accounts/${encodeURIComponent(id)}/verify`),
+  getOutlookLatestCode: (id) =>
+    http('POST', `/api/outlook-accounts/${encodeURIComponent(id)}/latest-code`),
+
   getMailCode: (address) =>
     http('GET', `/api/mail/code?address=${encodeURIComponent(address)}`),
   checkSso: (items) =>

@@ -25,13 +25,13 @@ export function RegisterPage({ onOpenSettings }: { onOpenSettings(): void }) {
   const running = status.phase === 'starting' || status.phase === 'running';
   const progress = status.total > 0 ? Math.min(100, Math.round((status.success / status.total) * 100)) : 0;
 
-  const ready = useMemo(
-    () =>
-      !!settings?.mail.apiBase &&
-      !!settings?.mail.adminAuth &&
-      !!settings?.mail.domain,
-    [settings]
-  );
+  const ready = useMemo(() => {
+    if (!settings) return false;
+    if (settings.mailProvider === 'outlook') return true;
+    return !!settings.mail.apiBase && !!settings.mail.adminAuth && !!settings.mail.domain;
+  }, [settings]);
+
+  const mailProviderLabel = settings?.mailProvider === 'outlook' ? 'Outlook 邮箱池' : 'Cloudflare Temp Email';
 
   const start = async () => {
     try {
@@ -47,7 +47,15 @@ export function RegisterPage({ onOpenSettings }: { onOpenSettings(): void }) {
 
   const stop = async () => {
     if (!status.runId) return;
-    await window.api.stopRegister(status.runId);
+    try {
+      await window.api.stopRegister(status.runId);
+    } catch (err) {
+      push({
+        tone: 'danger',
+        title: '停止失败',
+        description: err instanceof Error ? err.message : String(err)
+      });
+    }
   };
 
   return (
@@ -92,7 +100,7 @@ export function RegisterPage({ onOpenSettings }: { onOpenSettings(): void }) {
               <div className="rounded-2xl border border-warn/35 bg-warn/8 p-4 text-sm leading-7 text-warn">
                 <div className="flex items-start gap-2">
                   <TriangleAlert className="mt-1 h-4 w-4 shrink-0" />
-                  <span>启动前请到「配置」页补齐邮箱后端。</span>
+                  <span>启动前请到「配置」页补齐 Cloudflare 邮件后端，或切换到 Outlook 邮箱池。</span>
                 </div>
                 <Button className="mt-3" variant="secondary" size="sm" onClick={onOpenSettings}>
                   打开配置页
@@ -100,7 +108,14 @@ export function RegisterPage({ onOpenSettings }: { onOpenSettings(): void }) {
               </div>
             )}
 
+            {settings?.mailProvider === 'outlook' && (
+              <div className="rounded-2xl border border-info/35 bg-info/8 p-4 text-sm leading-7 text-info">
+                当前使用 Outlook 邮箱池。开始前请确认「邮箱池」页已导入可用账号；注册流程会从账号池分配邮箱并读取验证码。
+              </div>
+            )}
+
             <div className="grid gap-4 md:grid-cols-2">
+              <InfoBox label="mail provider" value={mailProviderLabel} />
               <InfoBox label="run count" value={String(settings?.runCount ?? '--')} />
               <InfoBox label="proxy" value={settings?.proxy || '直接连接'} />
             </div>
@@ -142,7 +157,8 @@ function RuntimeSettingsPanel() {
     setSaving(true);
     try {
       await window.api.saveSettings(draft);
-      await reload();
+      const next = await reload();
+      setDraft(next);
       push({ tone: 'ok', title: '运行参数已保存' });
     } catch (err) {
       push({ tone: 'danger', title: '保存失败', description: String(err) });

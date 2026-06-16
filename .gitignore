@@ -9,6 +9,11 @@ out/accounts.json
 out/sso/
 data/
 docker/data/
+outlook_mail_pool.json
+*.outlook_mail_pool.json
+**/outlook_mail_pool.json
+**/outlook_mail_pool.json.tmp
+**/outlook_mail_pool.json.lock
 register/config.json
 register/logs/
 register/sso/

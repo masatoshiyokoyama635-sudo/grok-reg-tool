@@ -13,6 +13,7 @@ import {
 import { DashboardPage } from '@renderer/pages/DashboardPage';
 import { RegisterPage } from '@renderer/pages/RegisterPage';
 import { PoolPage } from '@renderer/pages/PoolPage';
+import { OutlookPoolPage } from '@renderer/pages/OutlookPoolPage';
 import { SettingsPage } from '@renderer/pages/SettingsPage';
 import { ThemeToggle } from '@renderer/components/ui/ThemeToggle';
 import { ToastViewport } from '@renderer/components/ui/Toast';
@@ -26,12 +27,13 @@ import { useAccountsStore } from '@renderer/store/accountsStore';
 import { useToastStore } from '@renderer/store/toastStore';
 import type { AuthState, ChangeCredentialsInput } from '@shared/ipc';
 
-type Tab = 'dashboard' | 'register' | 'pool' | 'settings';
+type Tab = 'dashboard' | 'register' | 'pool' | 'outlook' | 'settings';
 
 const tabs: { id: Tab; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: '仪表盘', Icon: LayoutDashboard },
   { id: 'register', label: '注册机', Icon: PlayCircle },
   { id: 'pool', label: '号池', Icon: Database },
+  { id: 'outlook', label: '邮箱池', Icon: Database },
   { id: 'settings', label: '配置', Icon: Settings2 }
 ];
 
@@ -71,7 +73,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!auth.authenticated) return;
+    if (!auth.authenticated || auth.mustChangePassword) return;
     void reloadSettings().catch((err) => {
       pushToast({
         tone: 'danger',
@@ -79,10 +81,10 @@ export default function App() {
         description: err instanceof Error ? err.message : String(err)
       });
     });
-  }, [auth.authenticated, pushToast, reloadSettings]);
+  }, [auth.authenticated, auth.mustChangePassword, pushToast, reloadSettings]);
 
   useEffect(() => {
-    if (!auth.authenticated) return;
+    if (!auth.authenticated || auth.mustChangePassword) return;
     let active = true;
 
     void window.api
@@ -109,7 +111,7 @@ export default function App() {
       active = false;
       off();
     };
-  }, [applyEvent, applyAccount, auth.authenticated, pushToast, setStatus]);
+  }, [applyEvent, applyAccount, auth.authenticated, auth.mustChangePassword, pushToast, setStatus]);
 
   const logout = async () => {
     await window.api.logout().catch(() => undefined);
@@ -219,6 +221,7 @@ export default function App() {
         {tab === 'dashboard' && <DashboardPage username={auth.username ?? 'admin'} />}
         {tab === 'register' && <RegisterPage onOpenSettings={() => setTab('settings')} />}
         {tab === 'pool' && <PoolPage />}
+        {tab === 'outlook' && <OutlookPoolPage />}
         {tab === 'settings' && (
           <SettingsPage
             username={auth.username ?? 'admin'}
@@ -231,7 +234,7 @@ export default function App() {
         <ChangeCredentialsModal
           username={auth.username ?? 'admin'}
           title="首次登录需要修改账号密码"
-          description="为了避免默认 admin/admin 留在 Web 部署中，请先设置新的用户名和密码。"
+          description="为了避免初始登录凭据留在 Web 部署中，请先设置新的用户名和密码。"
           onChanged={setAuth}
         />
       )}
@@ -291,7 +294,7 @@ function LoginScreen({ onAuthed }: { onAuthed(next: AuthState): void }) {
             登录控制台
           </h1>
           <p className="text-sm leading-7 text-muted-foreground">
-            默认账号 admin/admin（见启动日志），首次登录后强制修改。
+            初始登录密码见启动日志；首次登录后强制修改。
           </p>
         </div>
         <div className="mt-6 space-y-4">

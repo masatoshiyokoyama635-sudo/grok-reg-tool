@@ -34,8 +34,9 @@ export async function appendAccount(record: AccountRecord): Promise<void> {
   all.push(record);
   const path = accountsPath();
   const tmp = `${path}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(all, null, 2), 'utf-8');
+  await fsp.writeFile(tmp, JSON.stringify(all, null, 2), { encoding: 'utf-8', mode: 0o600 });
   await fsp.rename(tmp, path);
+  await fsp.chmod(path, 0o600).catch(() => undefined);
 }
 
 export async function listAccounts(): Promise<AccountRecord[]> {

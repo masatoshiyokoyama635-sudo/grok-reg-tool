@@ -76,6 +76,86 @@ export interface ChangeCredentialsInput {
   confirmPassword: string;
 }
 
+export type OutlookAccountStatus = 'pending' | 'authorized' | 'error';
+
+export interface OutlookAccountSafe {
+  id: string;
+  email: string;
+  clientId: string;
+  status: OutlookAccountStatus;
+  enabled: boolean;
+  used: boolean;
+  hasRefreshToken: boolean;
+  reservedAt: string | null;
+  lastUsedAt: string | null;
+  lastAuthAt: string | null;
+  lastError: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutlookPoolSummary {
+  total: number;
+  available: number;
+  used: number;
+  disabled: number;
+  error: number;
+  authorized: number;
+  pending: number;
+}
+
+export interface OutlookPoolListResult {
+  poolPath: string;
+  summary: OutlookPoolSummary;
+  accounts: OutlookAccountSafe[];
+}
+
+export interface OutlookImportResult extends OutlookPoolListResult {
+  imported: number;
+  updated: number;
+  skipped: number;
+  errors: string[];
+}
+
+export interface OutlookAccountInput {
+  email: string;
+  clientId: string;
+  refreshToken: string;
+}
+
+export interface OutlookAccountPatchInput {
+  email?: string;
+  clientId?: string;
+  refreshToken?: string;
+  enabled?: boolean;
+  used?: boolean;
+  status?: OutlookAccountStatus;
+}
+
+export interface OutlookAccountVerifyResult {
+  ok: boolean;
+  account: OutlookAccountSafe;
+  message: string;
+  transport?: string;
+  tokenEndpoint?: string;
+  messageCount?: number;
+  error?: string;
+}
+
+export interface OutlookLatestCodeResult {
+  ok: boolean;
+  account: OutlookAccountSafe;
+  code: string | null;
+  subject: string | null;
+  receivedAt: string | null;
+  mailbox: string | null;
+  transport?: string;
+  tokenEndpoint?: string;
+  error?: string;
+}
+
+export type OutlookDeleteMode = 'used' | 'all' | 'ids';
+
 export type SystemHealthLevel = 'ok' | 'warn' | 'error';
 
 export interface SystemHealthCheck {
@@ -117,6 +197,16 @@ export interface RendererApi {
 
   // accounts
   listAccounts(): Promise<AccountRecord[]>;
+
+  // outlook mailbox pool
+  listOutlookAccounts(): Promise<OutlookPoolListResult>;
+  importOutlookAccounts(text: string): Promise<OutlookImportResult>;
+  upsertOutlookAccount(input: OutlookAccountInput): Promise<OutlookPoolListResult>;
+  patchOutlookAccount(id: string, input: OutlookAccountPatchInput): Promise<OutlookPoolListResult>;
+  deleteOutlookAccount(id: string): Promise<OutlookPoolListResult>;
+  deleteOutlookAccounts(input: { mode: OutlookDeleteMode; ids?: string[] }): Promise<OutlookPoolListResult>;
+  verifyOutlookAccount(id: string): Promise<OutlookAccountVerifyResult>;
+  getOutlookLatestCode(id: string): Promise<OutlookLatestCodeResult>;
 
   // mail & sso
   getMailCode(address: string): Promise<MailCodeResult>;
